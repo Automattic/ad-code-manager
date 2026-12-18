@@ -25,7 +25,7 @@ ad-code-manager/
 │   ├── Unit/               # Unit tests (Brain Monkey)
 │   └── Integration/        # Integration tests (wp-env)
 ├── languages/              # Translation files
-├── .github/workflows/      # CI: cs-lint, integration, unit, deploy
+├── .github/workflows/      # CI: cs-lint, integration, unit, release, deploy
 └── .phpcs.xml.dist         # PHPCS configuration
 ```
 
@@ -69,7 +69,7 @@ See `CONTRIBUTING.md` for setup, checks and the contribution workflow. Key point
 
 - **Provider pattern**: Ad networks are abstracted behind the `Acm_Provider` base class. New ad networks should be added as new provider classes in `src/Providers/`, not by modifying the core plugin.
 - **PSR-4 autoloading**: Classes in `src/` use PSR-4 under the `Automattic\AdCodeManager` namespace.
-- **WordPress.org deployment**: Has a deploy workflow for WordPress.org SVN. Do not manually modify SVN assets.
+- **Releases**: Pushing a version tag publishes the GitHub release (`release.yml`) and deploys to WordPress.org SVN (`deploy.yml`). Do not publish the release by hand or manually modify SVN assets. See `CONTRIBUTING.md#releases`.
 
 ## Common Pitfalls
 
