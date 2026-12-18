@@ -1,27 +1,117 @@
 name: Deploy to WordPress.org
+
+# Triggered by the tag, not by `release: [released]`. release.yml publishes the
+# release with the default GITHUB_TOKEN, and events raised by the GITHUB_TOKEN
+# do not start further workflow runs, so a release-typed trigger would never
+# fire, and silently: no run appears at all. See
+# https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow#triggering-a-workflow-from-a-workflow
+#
+# workflow_dispatch is the manual recovery route: it can dry-run against SVN,
+# or redeploy a tag whose automatic run failed.
 on:
-  release:
-    types: [released]
-
-  # Allow manually triggering the workflow.
+  push:
+    tags:
+      - '*'
   workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Tag to deploy (e.g. 0.8.0)'
+        required: true
+      dry_run:
+        description: 'Diff against SVN without committing'
+        type: boolean
+        default: true
 
-# Disable all permissions by default. Enable specific permissions per job.
+# Workflow-level permissions set to none; jobs declare their own minimal permissions
 permissions: {}
 
+# Never cancel a deploy part-way through an SVN commit; queue the next one.
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
 jobs:
-  tag:
-    name: New tag
+  deploy:
+    name: Deploy to WordPress.org
     runs-on: ubuntu-latest
+
+    permissions:
+      contents: read
+
     steps:
-      - name: Checkout repository
+      - name: Decide whether this tag ships to WordPress.org
+        id: gate
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          set -eu
+
+          # The tag is interpolated into checkout's `ref:`, and on
+          # workflow_dispatch it is free text. Constrain it to a version.
+          case "$TAG" in
+            *[!0-9A-Za-z.-]* | '' )
+              echo "::error::'${TAG}' is not a valid version tag"
+              exit 1
+              ;;
+          esac
+
+          VERSION="${TAG#v}"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+
+          # A hyphen marks a pre-release (0.9.0-rc.1). WordPress.org has no
+          # concept of one: an SVN tag there is immediately installable.
+          case "$VERSION" in
+            *-*)
+              echo "ship=false" >> "$GITHUB_OUTPUT"
+              echo "::notice::${VERSION} is a pre-release; skipping WordPress.org."
+              ;;
+            *)
+              echo "ship=true" >> "$GITHUB_OUTPUT"
+              ;;
+          esac
+
+      - name: Checkout the tag
+        if: steps.gate.outputs.ship == 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: refs/tags/${{ steps.gate.outputs.tag }}
           persist-credentials: false
 
-      - name: WordPress Plugin Deploy
-        uses: 10up/action-wordpress-plugin-deploy@54bd289b8525fd23a5c365ec369185f2966529c2 # 2.3.0
+      - name: Check the plugin version and Stable tag match the tag
+        if: steps.gate.outputs.ship == 'true'
         env:
-          SVN_PASSWORD: ${{ secrets.SVN_PASSWORD }}
-          SVN_USERNAME: ${{ secrets.SVN_USERNAME }}
+          VERSION: ${{ steps.gate.outputs.version }}
+        run: |
+          set -eu
+
+          HEADER="$(sed -n 's/^[[:space:]]*\*[[:space:]]*Version:[[:space:]]*//p' ad-code-manager.php | head -n1 | tr -d '[:space:]')"
+          CONSTANT="$(sed -n "s/^const AD_CODE_MANAGER_VERSION[[:space:]]*=[[:space:]]*'\([^']*\)'.*/\1/p" ad-code-manager.php | head -n1)"
+          # WordPress.org serves whatever Stable tag points at, so a stale one
+          # silently publishes the previous release under the new version.
+          STABLE="$(sed -n 's/^Stable tag:[[:space:]]*//p' README.md | head -n1 | tr -d '[:space:]')"
+
+          # release.yml checks the version as well, but runs in parallel, so
+          # its failure would not stop this deploy.
+          FAILED=0
+          for pair in "plugin header:${HEADER}" "AD_CODE_MANAGER_VERSION:${CONSTANT}" "README.md Stable tag:${STABLE}"; do
+            if [ "${pair#*:}" != "$VERSION" ]; then
+              echo "::error::${pair%%:*} is '${pair#*:}' but the tag is '${VERSION}'"
+              FAILED=1
+            fi
+          done
+          [ "$FAILED" -eq 0 ]
+
+      # No generate-zip: release.yml attaches the ZIP to the GitHub Release.
+      - name: Deploy to WordPress.org
+        if: steps.gate.outputs.ship == 'true'
+        uses: 10up/action-wordpress-plugin-deploy@54bd289b8525fd23a5c365ec369185f2966529c2 # 2.3.0
+        with:
+          dry-run: ${{ inputs.dry_run || false }}
+        env:
           SLUG: ad-code-manager
+          # Set explicitly: on workflow_dispatch GITHUB_REF is a branch, not
+          # the tag, so the action cannot derive it.
+          VERSION: ${{ steps.gate.outputs.version }}
+          SVN_USERNAME: ${{ secrets.SVN_USERNAME }}
+          SVN_PASSWORD: ${{ secrets.SVN_PASSWORD }}

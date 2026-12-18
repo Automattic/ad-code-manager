@@ -47,4 +47,13 @@ Code follows the [WordPress VIP coding standards](https://github.com/Automattic/
 
 ## Releases
 
-Releases are handled by the maintainers: a release branch is merged into `main` through a pull request, and publishing the GitHub release deploys it to WordPress.org.
+This section is for maintainers.
+
+Cut releases from a `release/x.y.z` branch into `main`, then push a signed tag for the version on `main`. Pushing the tag is the only release action, and starts two workflows:
+
+- `.github/workflows/release.yml` publishes the GitHub release, with the `CHANGELOG.md` entry as its notes and the plugin ZIP attached.
+- `.github/workflows/deploy.yml` deploys the plugin to WordPress.org.
+
+Don't publish the GitHub release by hand: `release.yml` fails if the release already exists, and publishing one doesn't deploy anything. Both workflows stop if the tag doesn't match the version numbers in the code. A tag with a hyphen, such as `0.9.0-rc.1`, becomes a GitHub pre-release and isn't deployed to WordPress.org.
+
+If a deployment fails, run the "Deploy to WordPress.org" workflow by hand with the tag. It does a dry run unless you clear the "Diff against SVN without committing" box.
