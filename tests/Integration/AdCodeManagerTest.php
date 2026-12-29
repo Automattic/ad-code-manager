@@ -216,4 +216,22 @@ class AdCodeManagerTest extends TestCase {
 
 		$this->assertStringNotContainsString( 'acm-wrapper', $output, 'Output should not contain wrapper when filter returns empty array.' );
 	}
+
+	/**
+	 * Checks that saving the arguments shown on the edit screen leaves them as they were.
+	 */
+	public function test_edit_conditionals_keeps_separate_arguments(): void {
+		$ad_code_id  = $this->create_ad_code_and_return();
+		$conditional = array(
+			'function'  => 'has_category',
+			'arguments' => 'news;42',
+		);
+		$this->acm->create_conditional( $ad_code_id, $conditional );
+		$created = $this->acm->get_conditionals( $ad_code_id );
+
+		$this->acm->edit_conditionals( $ad_code_id, array( $conditional ) );
+
+		self::assertSame( array( 'news', '42' ), $created[0]['arguments'] );
+		self::assertSame( $created, $this->acm->get_conditionals( $ad_code_id ) );
+	}
 }
