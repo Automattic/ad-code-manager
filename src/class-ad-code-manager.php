@@ -765,9 +765,11 @@ class Ad_Code_Manager {
 				if ( '' == $conditional['function'] ) {
 					continue;
 				}
+				$arguments          = $conditional['arguments'];
 				$new_conditionals[] = array(
 					'function'  => $conditional['function'],
-					'arguments' => (array) $conditional['arguments'],
+					// The form sends several arguments as one string, as in create_conditional().
+					'arguments' => is_array( $arguments ) ? $arguments : explode( ';', $arguments ),
 				);
 			}
 			return update_post_meta( $ad_code_id, 'conditionals', $new_conditionals );
